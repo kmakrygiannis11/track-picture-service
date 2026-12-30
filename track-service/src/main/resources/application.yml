@@ -1,0 +1,66 @@
+spring:
+  application:
+    name: track-service
+
+  # Defaults target the docker-compose services as seen from the host machine.
+  # Inside docker-compose they are overridden with environment variables.
+  datasource:
+    url: jdbc:postgresql://localhost:5432/tracks
+    username: tracks
+    password: tracks
+
+  jpa:
+    hibernate:
+      # Flyway owns the schema; Hibernate only checks that the entities match it.
+      ddl-auto: validate
+    open-in-view: false
+
+  mvc:
+    problemdetails:
+      # API errors (404, 400) are returned in the standard RFC 9457 "problem details" JSON format.
+      enabled: true
+
+  kafka:
+    bootstrap-servers: localhost:9092
+    consumer:
+      # A consumer group that starts for the first time reads the topic from the beginning,
+      # so messages published before the application was running are not missed.
+      auto-offset-reset: earliest
+    producer:
+      # A write counts as successful only when the broker has fully acknowledged it.
+      acks: all
+
+tracks:
+  topics:
+    # Raw messages of the external system. Created outside the application (see docker-compose.yml).
+    inbound: track-updates
+    # Valid updates only, keyed by trackId. Created by the application.
+    validated: track-updates.validated
+    # Rejected messages with the rejection reason in a header. Created by the application.
+    dead-letter: track-updates.dlt
+  ingest:
+    # How far ahead of our clock a timestamp may be before the message is rejected.
+    max-future-skew: 1m
+  picture:
+    # Age of the latest measurement after which a track is reported as STALE.
+    stale-after: 30s
+    # Age of the latest measurement after which a track is reported as DROPPED. Must be greater than stale-after.
+    drop-after: 5m
+    # Name of a rebuild, for example "2026-12-29-a"; empty means no rebuild. The Picture is emptied once per
+    # id (also when several instances start with it) and rebuilt from the validated topic. Remove the id when
+    # the rebuild is done: while it is set, every restart reads the whole topic again (without emptying).
+    rebuild-id: ""
+
+springdoc:
+  # The API only returns JSON; without this the generated OpenAPI document says "*/*".
+  default-produces-media-type: application/json
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics
+  endpoint:
+    health:
+      # Show each component (db, consumerLag, ...) with its details, not only the overall status.
+      show-details: always
